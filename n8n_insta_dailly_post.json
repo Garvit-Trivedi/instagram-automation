@@ -1,0 +1,148 @@
+{
+  "name": "Califnco - Daily Instagram Product Post",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": { "interval": [ { "field": "days", "daysInterval": 1, "triggerAtHour": 10 } ] }
+      },
+      "id": "n1", "name": "Daily 10AM Trigger",
+      "type": "n8n-nodes-base.scheduleTrigger", "typeVersion": 1.2, "position": [0, 0]
+    },
+    {
+      "parameters": {
+        "operation": "getAll",
+        "documentId": { "__rl": true, "value": "PASTE_GOOGLE_SHEET_ID", "mode": "id" },
+        "sheetName": { "__rl": true, "value": "Sheet1", "mode": "name" },
+        "filtersUI": { "values": [ { "lookupColumn": "Status", "lookupValue": "Pending" } ] },
+        "options": {}
+      },
+      "id": "n2", "name": "Get Pending Products",
+      "type": "n8n-nodes-base.googleSheets", "typeVersion": 4.5, "position": [220, 0]
+    },
+    {
+      "parameters": { "maxItems": 1 },
+      "id": "n3", "name": "Limit",
+      "type": "n8n-nodes-base.limit", "typeVersion": 1, "position": [440, 0]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.groq.com/openai/v1/chat/completions",
+        "sendHeaders": true,
+        "headerParameters": { "parameters": [
+          { "name": "Authorization", "value": "Bearer PASTE_GROQ_API_KEY" },
+          { "name": "Content-Type", "value": "application/json" }
+        ] },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ model: 'llama-3.3-70b-versatile', temperature: 0.8, messages: [ { role: 'system', content: 'You are a social media manager for an Indian water purifier brand called AquaPure Store. Write ONE engaging Instagram caption (max 50 words, 2 emojis, end with a call to action), then a blank line, then exactly 10 relevant hashtags. Output only the final post text, nothing else.' }, { role: 'user', content: 'Product: ' + $json.ProductName + '. Category: ' + $json.Category + '. Details: ' + $json.Description + '. Price: Rs ' + $json.Price } ] }) }}",
+        "options": {}
+      },
+      "id": "n4", "name": "Groq - Caption + Hashtags",
+      "type": "n8n-nodes-base.httpRequest", "typeVersion": 4.2, "position": [660, 0]
+    },
+    {
+      "parameters": {
+        "assignments": { "assignments": [
+          { "id": "a1", "name": "caption", "value": "={{ $json.choices[0].message.content }}", "type": "string" },
+          { "id": "a2", "name": "productName", "value": "={{ $('Limit').item.json.ProductName }}", "type": "string" }
+        ] },
+        "options": {}
+      },
+      "id": "n5", "name": "Prepare Caption",
+      "type": "n8n-nodes-base.set", "typeVersion": 3.4, "position": [880, 0]
+    },
+    {
+      "parameters": {
+        "url": "=https://image.pollinations.ai/prompt/{{ encodeURIComponent('Professional product photo of ' + $json.productName + ', clean white background, studio lighting, realistic, high quality') }}?width=1080&height=1080&nologo=true&model=flux",
+        "options": { "response": { "response": { "responseFormat": "file" } }, "timeout": 120000 }
+      },
+      "id": "n6", "name": "AI Image (Pollinations)",
+      "type": "n8n-nodes-base.httpRequest", "typeVersion": 4.2, "position": [1100, 0]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.cloudinary.com/v1_1/PASTE_CLOUD_NAME/image/upload",
+        "sendBody": true,
+        "contentType": "multipart-form-data",
+        "bodyParameters": { "parameters": [
+          { "parameterType": "formBinaryData", "name": "file", "inputDataFieldName": "data" },
+          { "name": "upload_preset", "value": "products" }
+        ] },
+        "options": {}
+      },
+      "id": "n7", "name": "Cloudinary Upload",
+      "type": "n8n-nodes-base.httpRequest", "typeVersion": 4.2, "position": [1320, 0]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://graph.facebook.com/v21.0/PASTE_IG_USER_ID/media",
+        "sendBody": true,
+        "contentType": "form-urlencoded",
+        "bodyParameters": { "parameters": [
+          { "name": "image_url", "value": "={{ $json.secure_url }}" },
+          { "name": "caption", "value": "={{ $('Prepare Caption').item.json.caption }}" },
+          { "name": "access_token", "value": "PASTE_LONG_LIVED_TOKEN" }
+        ] },
+        "options": {}
+      },
+      "id": "n8", "name": "IG - Create Container",
+      "type": "n8n-nodes-base.httpRequest", "typeVersion": 4.2, "position": [1540, 0]
+    },
+    {
+      "parameters": { "amount": 15, "unit": "seconds" },
+      "id": "n9", "name": "Wait 15s",
+      "type": "n8n-nodes-base.wait", "typeVersion": 1.1, "position": [1760, 0]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://graph.facebook.com/v21.0/PASTE_IG_USER_ID/media_publish",
+        "sendBody": true,
+        "contentType": "form-urlencoded",
+        "bodyParameters": { "parameters": [
+          { "name": "creation_id", "value": "={{ $('IG - Create Container').item.json.id }}" },
+          { "name": "access_token", "value": "PASTE_LONG_LIVED_TOKEN" }
+        ] },
+        "options": {}
+      },
+      "id": "n10", "name": "IG - Publish",
+      "type": "n8n-nodes-base.httpRequest", "typeVersion": 4.2, "position": [1980, 0]
+    },
+    {
+      "parameters": {
+        "operation": "update",
+        "documentId": { "__rl": true, "value": "PASTE_GOOGLE_SHEET_ID", "mode": "id" },
+        "sheetName": { "__rl": true, "value": "Sheet1", "mode": "name" },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "ProductName": "={{ $('Limit').item.json.ProductName }}",
+            "Status": "Posted"
+          },
+          "matchingColumns": [ "ProductName" ],
+          "schema": []
+        },
+        "options": {}
+      },
+      "id": "n11", "name": "Mark Posted in Sheet",
+      "type": "n8n-nodes-base.googleSheets", "typeVersion": 4.5, "position": [2200, 0]
+    }
+  ],
+  "connections": {
+    "Daily 10AM Trigger": { "main": [ [ { "node": "Get Pending Products", "type": "main", "index": 0 } ] ] },
+    "Get Pending Products": { "main": [ [ { "node": "Limit", "type": "main", "index": 0 } ] ] },
+    "Limit": { "main": [ [ { "node": "Groq - Caption + Hashtags", "type": "main", "index": 0 } ] ] },
+    "Groq - Caption + Hashtags": { "main": [ [ { "node": "Prepare Caption", "type": "main", "index": 0 } ] ] },
+    "Prepare Caption": { "main": [ [ { "node": "AI Image (Pollinations)", "type": "main", "index": 0 } ] ] },
+    "AI Image (Pollinations)": { "main": [ [ { "node": "Cloudinary Upload", "type": "main", "index": 0 } ] ] },
+    "Cloudinary Upload": { "main": [ [ { "node": "IG - Create Container", "type": "main", "index": 0 } ] ] },
+    "IG - Create Container": { "main": [ [ { "node": "Wait 15s", "type": "main", "index": 0 } ] ] },
+    "Wait 15s": { "main": [ [ { "node": "IG - Publish", "type": "main", "index": 0 } ] ] },
+    "IG - Publish": { "main": [ [ { "node": "Mark Posted in Sheet", "type": "main", "index": 0 } ] ] }
+  },
+  "settings": { "executionOrder": "v1", "timezone": "Asia/Kolkata" },
+  "active": false
+}
